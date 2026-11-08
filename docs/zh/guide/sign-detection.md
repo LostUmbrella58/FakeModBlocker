@@ -20,7 +20,7 @@
 extra-detections:
   sign-translation:
     enabled: true
-    skip-bedrock-via-floodgate: true   # 有 floodgate 时跳过基岩版
+    skip-bedrock-via-floodgate: true   # 跳过基岩版玩家（Floodgate / Geyser / 代理端）
     mods:
       Freecam:
         detect:

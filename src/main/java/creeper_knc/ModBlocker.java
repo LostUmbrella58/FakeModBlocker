@@ -127,59 +127,90 @@ public class ModBlocker implements Listener, PluginMessageListener {
         return violationManager;
     }
 
+    /**
+     * Bedrock clients (via Geyser) get the sign editor too, but cannot resolve Java translation
+     * keys and Geyser does not close the editor when the fake block goes away, so the sign just
+     * sits on their screen. Three independent signals, any one is enough:
+     *
+     * <ol>
+     *   <li>Floodgate API on this server - the only one that also catches linked accounts.</li>
+     *   <li>Geyser API on this server - covers Geyser-Spigot with {@code auth-type: online} and
+     *       no Floodgate, where the player has an ordinary Java UUID.</li>
+     *   <li>Floodgate-style UUID ({@code 00000000-0000-0000-...}). Covers Geyser/Floodgate living
+     *       on the proxy only. No Java account can have this UUID: online UUIDs are v4 and
+     *       offline ones v3, both of which set version bits in the high half.</li>
+     * </ol>
+     *
+     * The UUID check used to also require the name to start with Floodgate's prefix, read from
+     * this server's Floodgate config. With Floodgate only on the proxy that config does not
+     * exist, the prefix silently fell back to ".", and any other prefix (or none) meant every
+     * Bedrock player was given the sign.
+     */
     public boolean shouldSkipSignDetectionForBedrock(Player player) {
         if (!config.getBoolean("extra-detections.sign-translation.skip-bedrock-via-floodgate", true)) {
             return false;
         }
+        UUID uuid = player.getUniqueId();
+        boolean log = config.getBoolean("logger");
+
         try {
-            boolean apiResult = FloodgateApi.getInstance().isFloodgatePlayer(player.getUniqueId());
-            if (config.getBoolean("logger")) {
-                logToConsole("Floodgate check for " + player.getName() + ": " + apiResult);
-            }
-            if (apiResult) {
+            if (FloodgateApi.getInstance().isFloodgatePlayer(uuid)) {
+                if (log) {
+                    logToConsole("Bedrock check for " + player.getName() + ": Floodgate API says Bedrock.");
+                }
                 return true;
             }
         } catch (Throwable t) {
-            if (config.getBoolean("logger")) {
-                logToConsole("Floodgate API error for " + player.getName() + ": " + t.getMessage());
+            // NoClassDefFoundError when Floodgate is not on this server - expected on proxy setups.
+            if (log) {
+                logToConsole("Bedrock check for " + player.getName() + ": Floodgate API unavailable ("
+                        + t.getClass().getSimpleName() + ").");
             }
         }
 
-        boolean fallback = isLikelyFloodgateBedrock(player);
-        if (config.getBoolean("logger") && fallback) {
-            logToConsole("Floodgate fallback matched for " + player.getName()
-                    + " (API=false, but prefix/UUID indicate Bedrock)");
+        if (isGeyserPlayer(uuid)) {
+            if (log) {
+                logToConsole("Bedrock check for " + player.getName() + ": Geyser API says Bedrock.");
+            }
+            return true;
         }
-        return fallback;
+
+        if (isFloodgateStyleUuid(uuid)) {
+            if (log) {
+                logToConsole("Bedrock check for " + player.getName() + ": Floodgate-style UUID " + uuid + ".");
+            }
+            return true;
+        }
+
+        if (log) {
+            logToConsole("Bedrock check for " + player.getName() + ": treated as Java (uuid " + uuid + ").");
+        }
+        return false;
     }
 
-    private boolean isLikelyFloodgateBedrock(Player player) {
-        String prefix = getFloodgatePrefix();
-        if (prefix == null || prefix.isEmpty()) {
-            prefix = ".";
+    /** Reflection so the plugin neither needs Geyser at compile time nor breaks without it. */
+    private boolean isGeyserPlayer(UUID uuid) {
+        if (Bukkit.getPluginManager().getPlugin("Geyser-Spigot") == null) {
+            return false;
         }
-
-        return player.getName().startsWith(prefix) && isFloodgateStyleUuid(player.getUniqueId());
-    }
-
-    private String getFloodgatePrefix() {
-        org.bukkit.plugin.Plugin floodgate = Bukkit.getPluginManager().getPlugin("Floodgate");
-        if (floodgate == null) {
-            floodgate = Bukkit.getPluginManager().getPlugin("floodgate");
-        }
-        if (!(floodgate instanceof org.bukkit.plugin.java.JavaPlugin javaPlugin)) {
-            return ".";
-        }
-
         try {
-            return javaPlugin.getConfig().getString("username-prefix", ".");
-        } catch (Throwable ignored) {
-            return ".";
+            Class<?> apiClass = Class.forName("org.geysermc.geyser.api.GeyserApi");
+            Object api = apiClass.getMethod("api").invoke(null);
+            if (api == null) {
+                return false;
+            }
+            Object result = apiClass.getMethod("isBedrockPlayer", UUID.class).invoke(api, uuid);
+            return Boolean.TRUE.equals(result);
+        } catch (Throwable t) {
+            if (config.getBoolean("logger")) {
+                logToConsole("Geyser API check failed: " + unwrap(t));
+            }
+            return false;
         }
     }
 
     private boolean isFloodgateStyleUuid(UUID uuid) {
-        return uuid != null && uuid.toString().toLowerCase(Locale.ROOT).startsWith("00000000-0000-0000-");
+        return uuid != null && uuid.getMostSignificantBits() == 0L;
     }
 
     @EventHandler

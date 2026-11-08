@@ -20,7 +20,7 @@ Optional enhancement for mods that **do not register plugin channels**, but expo
 extra-detections:
   sign-translation:
     enabled: true
-    skip-bedrock-via-floodgate: true   # skip Bedrock when floodgate is present
+    skip-bedrock-via-floodgate: true   # skip Bedrock players (Floodgate / Geyser / proxy)
     mods:
       Freecam:
         detect:

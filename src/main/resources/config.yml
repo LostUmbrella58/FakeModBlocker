@@ -274,6 +274,12 @@ extra-detections:
   # -------------------------------------------------------------------------
   sign-translation:
     enabled: true
+    # Do not open the sign for Bedrock players (Geyser). They cannot translate Java keys, so the
+    # check means nothing for them, and the sign editor would just stay on their screen.
+    # A player counts as Bedrock if any of these says so: Floodgate on this server, Geyser-Spigot
+    # on this server, or a Floodgate-style UUID (00000000-0000-0000-...), which is what a
+    # Geyser/Floodgate install on the proxy forwards. Bedrock players linked to a Java account
+    # are only recognised when Floodgate is also installed on this server.
     skip-bedrock-via-floodgate: true
 
     # Opening the detection sign is setScreen() on the client, so it replaces whatever the

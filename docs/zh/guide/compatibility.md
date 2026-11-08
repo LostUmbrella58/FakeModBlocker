@@ -29,4 +29,5 @@ Minecraft 版本无关。低于此版本的 JVM 会直接以 `UnsupportedClassVe
 |------|------|
 | PacketEvents | 开启后可更早拦截频道注册 |
 | floodgate | `skip-bedrock-via-floodgate` 可跳过基岩玩家的告示牌检测 |
+| Geyser-Spigot | `skip-bedrock-via-floodgate` 也会用它判断（Geyser `auth-type: online`、没装 Floodgate 的情况） |
 | LuckPerms / PlaceholderAPI | 权限与占位符生态，按需安装 |

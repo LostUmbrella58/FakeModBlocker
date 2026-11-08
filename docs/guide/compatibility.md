@@ -29,4 +29,5 @@ Missing API does **not** break the plugin — only this module is disabled.
 |--------|--------|
 | PacketEvents | Earlier interception of channel registration when enabled |
 | floodgate | `skip-bedrock-via-floodgate` can skip Bedrock for sign detection |
+| Geyser-Spigot | Also used by `skip-bedrock-via-floodgate` (Geyser with `auth-type: online`, no Floodgate) |
 | LuckPerms / PlaceholderAPI | Permissions / placeholders ecosystem as needed |
