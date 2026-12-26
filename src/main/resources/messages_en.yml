@@ -24,6 +24,8 @@ kick:
     flashback: "&cFlashback mod detected! Please play without time manipulation mods."
     voxelmap: "&cVoxelMap detected! Mapping mods like VoxelMap are not permitted."
     replay: "&cReplay Mod detected! Please disable Replay Mod before joining."
+    journeymap: "&cJourneyMap detected! Mapping mods like JourneyMap are not permitted."
+    replaymod: "&cReplay Mod detected! Please disable Replay Mod before joining."
 
 # Escalation ("strike") system. Only used when escalation.enabled is true in config.yml.
 # A ladder rung with its own `message:` overrides the matching entry here.
@@ -82,6 +84,10 @@ command:
   check-channels: "&7Registered channels:"
   check-matched: "&cMatched forbidden keywords:"
   check-none: "&aNo forbidden MOD keywords detected."
+  # 26.4+ minecraft:mod_list (Paper 26.4+ natively, otherwise through PacketEvents).
+  check-modlist: "&7Mod list (26.4+):"
+  check-modlist-empty: "&7Mod list (26.4+): &fempty (vanilla client, or a loader that sends nothing)"
+  check-modlist-absent: "&7Mod list (26.4+): &fnot received (pre-26.4 client, or a non-Paper server without PacketEvents)"
   sign-check-triggered: "&eSign translation detection started for &f%player%&e. Watch console for results."
   sign-check-skipped: "&7Sign translation detection skipped for &f%player%&7: &f%reason%"
   # Shown after sign-check-skipped only when that message has no %reason% placeholder.

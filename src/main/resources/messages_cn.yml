@@ -24,6 +24,8 @@ kick:
     flashback: "&c检测到 Flashback！请不要使用时间回放类模组。"
     voxelmap: "&c检测到 VoxelMap！本服禁止使用 VoxelMap 等地图模组。"
     replay: "&c检测到 Replay Mod！请关闭 Replay Mod 后再进服。"
+    journeymap: "&c检测到 JourneyMap！本服不允许使用 JourneyMap 等地图模组。"
+    replaymod: "&c检测到 Replay Mod！请关闭 Replay Mod 后再进服。"
 
 # 阶梯处罚（累犯计数）系统，仅在 config.yml 里 escalation.enabled 为 true 时生效。
 # 若某一级在 config.yml 中写了自己的 `message:`，则会覆盖这里对应的文本。
@@ -82,6 +84,10 @@ command:
   check-channels: "&7已注册的频道："
   check-matched: "&c命中的违禁关键词："
   check-none: "&a未检测到违禁的模组关键词。"
+  # 26.4+ 客户端上报的 minecraft:mod_list（Paper 26.4+ 原生获取，其他核心靠 PacketEvents）。
+  check-modlist: "&7模组列表（26.4+）："
+  check-modlist-empty: "&7模组列表（26.4+）：&f空（原版客户端，或加载器没填）"
+  check-modlist-absent: "&7模组列表（26.4+）：&f没收到（26.4 以前的客户端，或非 Paper 核心且没装 PacketEvents）"
   sign-check-triggered: "&e已对 &f%player% &e启动告示牌翻译检测，结果请看控制台。"
   sign-check-skipped: "&7已跳过对 &f%player% &7的告示牌翻译检测：&f%reason%"
   # 仅当上面的 sign-check-skipped 没有 %reason% 占位符时，才会另起一行显示。

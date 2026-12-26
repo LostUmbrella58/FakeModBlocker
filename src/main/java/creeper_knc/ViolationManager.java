@@ -41,6 +41,7 @@ public final class ViolationManager {
 
     static final String SOURCE_CHANNEL = "plugin channel";
     static final String SOURCE_SIGN = "sign translation";
+    static final String SOURCE_MOD_LIST = "mod list";
 
     private static final String FILE_NAME = "violations.yml";
 

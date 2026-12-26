@@ -250,6 +250,69 @@ extra-detections:
   packet-events:
     enabled: true
   # -------------------------------------------------------------------------
+  # mod-list — the client's own mod list (Minecraft 26.4+)
+  # -------------------------------------------------------------------------
+  # 26.4 added the minecraft:mod_list packet: during login (configuration
+  # phase) the client tells the server which mods it has. Mojang added it to
+  # help with debugging, not to catch anyone:
+  #   - the vanilla client always sends an empty list;
+  #   - filling it in is up to the mod loader (Fabric / NeoForge / ...);
+  #   - a client can leave anything out, or not send it at all.
+  # So this is a courtesy check that only catches clients honest enough to
+  # report themselves. Do not rely on it alone.
+  #
+  # Where the list comes from:
+  #   - Paper 26.4+: read straight from Paper's plugin messaging, nothing extra needed;
+  #   - other cores (Spigot etc.): needs PacketEvents with 26.4 support and
+  #     extra-detections.packet-events.enabled: true.
+  # With `logger` on, every
+  # non-empty list is printed to console - join with a modded 26.4 client
+  # once to see the exact ids your players' loader sends.
+  # `/modblocker check <player>` shows the list too.
+  #
+  # Matching, against each reported mod id (an identifier like "ns:path"):
+  #   * keyword with ':'    -> that exact id only
+  #   * keyword without ':' -> the id itself, its namespace or its path
+  #                            ("freecam" hits "freecam", "freecam:main", "fabric:freecam")
+  # A hit goes through the same kick / escalation / Discord path as the
+  # plugin-channel check, and uses the kick message under kick.mods.<keyword>.
+  # -------------------------------------------------------------------------
+  # mod-list —— 客户端自报的模组列表（Minecraft 26.4+）
+  # -------------------------------------------------------------------------
+  # 26.4 新增了 minecraft:mod_list 包：客户端在登录（配置阶段）时告诉服务端
+  # 自己装了哪些模组。官方加它是为了方便排查问题，不是拿来抓人的：
+  #   - 原版客户端永远发空列表；
+  #   - 列表由模组加载器（Fabric / NeoForge 等）负责填；
+  #   - 客户端想瞒什么都可以不写，甚至整个包都不发。
+  # 所以这只是象征性检测，只能抓到"老实交代"的客户端，别单靠它。
+  #
+  # 列表从哪来：
+  #   - Paper 26.4+：直接走 Paper 的插件消息，什么都不用装；
+  #   - 其他核心（Spigot 等）：需要支持 26.4 的 PacketEvents，
+  #     且 extra-detections.packet-events.enabled 为 true。
+  # 打开 logger 后，每个非空列表都会打印到控制台——自己用装了模组的
+  # 26.4 客户端进一次服，就能看到加载器实际上报的 id。
+  # /modblocker check <玩家> 也会显示这份列表。
+  #
+  # 匹配规则（对每个上报的模组 id，格式类似 "ns:path"）：
+  #   * 关键词带 ':'    -> 只匹配完全相同的 id
+  #   * 关键词不带 ':'  -> 匹配 id 本身、命名空间或路径
+  #                       （"freecam" 能命中 "freecam"、"freecam:main"、"fabric:freecam"）
+  # 命中后和插件频道检测走同一套踢出 / 阶梯处罚 / Discord 流程，
+  # 踢出文案用 kick.mods.<关键词>。
+  mod-list:
+    enabled: false
+    forbidden:
+      - "xaeroworldmap"
+      - "xaerominimap"
+      - "voxelmap"
+      - "journeymap"
+      - "freecam"
+      - "tweakeroo"
+      - "replaymod"
+      - "flashback"
+      - "axiom"
+  # -------------------------------------------------------------------------
   # sign-translation — the "translation-key" side-channel detector
   # -------------------------------------------------------------------------
   # How it works (short version):

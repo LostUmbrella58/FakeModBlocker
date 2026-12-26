@@ -19,6 +19,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -40,6 +41,12 @@ public class ModBlocker implements Listener, PluginMessageListener {
     private final List<DetectionModConfig> signDetectConfigs = new ArrayList<>();
     private final boolean signDetectionApiSupported;
     private final Set<UUID> handledChannelKick = ConcurrentHashMap.newKeySet();
+    /** mod-list keywords already acted on this session, so a re-sent list is not counted twice. */
+    private final Map<UUID, Set<String>> modListFlagged = new ConcurrentHashMap<>();
+    /** 26.4+: what each client sent in minecraft:mod_list. Absent = it never sent one. */
+    private final Map<UUID, Map<String, Map<String, String>>> reportedMods = new ConcurrentHashMap<>();
+    /** Paper 26.4+: receives minecraft:mod_list through the messenger, no PacketEvents needed. */
+    private Object paperModListBridge;
 
     private Object signDetectionBridge;
     private Object packetEventsBridge;
@@ -70,6 +77,7 @@ public class ModBlocker implements Listener, PluginMessageListener {
         syncPacketEventsBridge();
         syncScreenTrackerBridge();
         syncDiscordBridge();
+        initPaperModListBridge();
 
         if (config.getBoolean("logger")) {
             logToConsole("Sign translation detection: " + describeSignDetectionState());
@@ -116,6 +124,8 @@ public class ModBlocker implements Listener, PluginMessageListener {
         disposePacketEventsBridge();
         disposeScreenTrackerBridge();
         disposeDiscordBridge();
+        disposePaperModListBridge();
+        reportedMods.clear();
         if (violationManager != null) {
             // Async tasks are rejected once the plugin is disabling, so write on this thread.
             violationManager.flush();
@@ -225,6 +235,7 @@ public class ModBlocker implements Listener, PluginMessageListener {
             FakeModBlocker.getInstance().getScheduler().runDelayed(player, 15L, () -> {
                 if (player.isOnline()) {
                     checkForMods(player);
+                    handleReportedMods(player);
                 }
             });
         }
@@ -320,6 +331,10 @@ public class ModBlocker implements Listener, PluginMessageListener {
     }
 
     private void handleDetectedMods(Player player, List<String> mods) {
+        handleDetectedMods(player, mods, ViolationManager.SOURCE_CHANNEL);
+    }
+
+    private void handleDetectedMods(Player player, List<String> mods, String source) {
         boolean escalating = violationManager != null && violationManager.isEnabled();
 
         // The fixed punishment fires once per session; escalation does its own per-mod
@@ -333,7 +348,7 @@ public class ModBlocker implements Listener, PluginMessageListener {
                 .replace("%mods%", String.join(", ", mods)));
 
         if (escalating) {
-            if (violationManager.handle(player, mods, ViolationManager.SOURCE_CHANNEL, null)) {
+            if (violationManager.handle(player, mods, source, null)) {
                 return;
             }
             // Ladder unusable: fall back to the fixed punishment, still only once per session.
@@ -345,7 +360,7 @@ public class ModBlocker implements Listener, PluginMessageListener {
         // Only reached when escalation did not take the detection over, so one detection is
         // always exactly one Discord message: either this one or the escalation one, never both.
         postDiscord("channel-detection", player, discordValues(String.join(", ", mods),
-                ViolationManager.SOURCE_CHANNEL, getMessage("escalation.action-kick", "kick"),
+                source, getMessage("escalation.action-kick", "kick"),
                 null, null, null, null));
 
         StringBuilder message = new StringBuilder();
@@ -811,6 +826,8 @@ public class ModBlocker implements Listener, PluginMessageListener {
     public void onPlayerQuit(PlayerQuitEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
         handledChannelKick.remove(uuid);
+        modListFlagged.remove(uuid);
+        reportedMods.remove(uuid);
         if (violationManager != null) {
             violationManager.onPlayerQuit(uuid);
         }
@@ -1090,6 +1107,176 @@ public class ModBlocker implements Listener, PluginMessageListener {
                     .replace("%player%", player.getName())
                     .replace("%mod%", "Forge mod"));
         }
+    }
+
+    /**
+     * 26.4+: acts on the mod list the client sent in minecraft:mod_list (via PacketEvents).
+     * Called on join, because the list arrives during configuration before the player exists,
+     * and again whenever a client sends one later. A client can leave anything out of this
+     * list, so it only ever catches the honest ones - it is a courtesy check, not a guarantee.
+     */
+    public void handleReportedMods(Player player) {
+        if (player == null || !player.isOnline()) {
+            return;
+        }
+        if (!config.getBoolean("enable") || !config.getBoolean("extra-detections.mod-list.enabled", false)) {
+            return;
+        }
+        Map<String, Map<String, String>> mods = getReportedMods(player.getUniqueId());
+        if (mods == null || mods.isEmpty()) {
+            return;
+        }
+
+        if (config.getBoolean("logger")) {
+            logToConsole(player.getName() + " reported " + mods.size() + " mod(s) via minecraft:mod_list: "
+                    + describeReportedMods(mods));
+        }
+
+        if (player.hasPermission("fakemodblocker.bypass")) {
+            return;
+        }
+
+        List<String> matched = new ArrayList<>();
+        for (String keyword : config.getStringList("extra-detections.mod-list.forbidden")) {
+            for (String id : mods.keySet()) {
+                if (modIdMatchesKeyword(id, keyword) && !matched.contains(keyword)) {
+                    matched.add(keyword);
+                }
+            }
+        }
+
+        Set<String> flagged = modListFlagged.computeIfAbsent(player.getUniqueId(), k -> ConcurrentHashMap.newKeySet());
+        matched.removeIf(keyword -> !flagged.add(keyword.toLowerCase(Locale.ROOT)));
+        if (matched.isEmpty()) {
+            return;
+        }
+
+        if (config.getBoolean("logger")) {
+            logToConsole("Mod-list detection on " + player.getName() + ": matched=" + matched);
+        }
+
+        if (player.hasPermission("fakemodblocker.kickbypass")) {
+            return;
+        }
+
+        handleDetectedMods(player, matched, ViolationManager.SOURCE_MOD_LIST);
+    }
+
+    /**
+     * Stores a minecraft:mod_list payload, from the Paper messenger or from PacketEvents. The
+     * server appends every packet to what it already has, so this does the same; the same
+     * packet arriving through both paths just writes the same entries twice.
+     */
+    public void recordModList(UUID uuid, byte[] data) {
+        Map<String, Map<String, String>> decoded;
+        try {
+            decoded = ModListCodec.decode(data);
+        } catch (RuntimeException e) {
+            // The server rejects the same bytes and disconnects the client: nothing to act on.
+            if (config.getBoolean("logger")) {
+                logToConsole("Malformed minecraft:mod_list from uuid=" + uuid + ": " + e.getMessage());
+            }
+            return;
+        }
+        reportedMods.computeIfAbsent(uuid, k -> Collections.synchronizedMap(new LinkedHashMap<>()))
+                .putAll(decoded);
+
+        // Usually this arrives during configuration, before the player exists: the join check
+        // picks it up then. Anything sent later is acted on straight away.
+        FakeModBlocker.getInstance().getScheduler().runGlobal(() -> {
+            Player player = Bukkit.getPlayer(uuid);
+            if (player != null && player.isOnline()) {
+                handleReportedMods(player);
+            }
+        });
+    }
+
+    /** For connections that close before the player ever joins. */
+    public void forgetModList(UUID uuid) {
+        reportedMods.remove(uuid);
+    }
+
+    /**
+     * The mods a client reported, as identifier -> properties in the order sent. Null when it
+     * sent none (pre-26.4 client, or neither Paper 26.4 nor PacketEvents passed it on).
+     */
+    Map<String, Map<String, String>> getReportedMods(UUID uuid) {
+        Map<String, Map<String, String>> mods = reportedMods.get(uuid);
+        if (mods == null) {
+            return null;
+        }
+        synchronized (mods) {
+            return Collections.unmodifiableMap(new LinkedHashMap<>(mods));
+        }
+    }
+
+    private void initPaperModListBridge() {
+        try {
+            // Paper's configuration-phase plugin messaging; absent on Spigot and older Paper.
+            Class.forName("io.papermc.paper.connection.PlayerConfigurationConnection");
+            Class.forName("com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent");
+        } catch (Throwable t) {
+            return;
+        }
+        try {
+            Class<?> bridgeClass = Class.forName("creeper_knc.PaperModListBridge");
+            Object bridge = bridgeClass.getConstructor(FakeModBlocker.class, ModBlocker.class)
+                    .newInstance(FakeModBlocker.getInstance(), this);
+            bridgeClass.getMethod("init").invoke(bridge);
+            this.paperModListBridge = bridge;
+        } catch (Throwable t) {
+            this.paperModListBridge = null;
+            FakeModBlocker.getInstance().getLogger().log(Level.WARNING,
+                    "Could not listen for minecraft:mod_list through Paper; only PacketEvents can supply it.", unwrap(t));
+        }
+    }
+
+    private void disposePaperModListBridge() {
+        Object bridge = this.paperModListBridge;
+        this.paperModListBridge = null;
+        if (bridge == null) {
+            return;
+        }
+        try {
+            bridge.getClass().getMethod("shutdown").invoke(bridge);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    static String describeReportedMods(Map<String, Map<String, String>> mods) {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, Map<String, String>> e : mods.entrySet()) {
+            if (sb.length() > 0) {
+                sb.append(", ");
+            }
+            sb.append(e.getKey());
+            if (!e.getValue().isEmpty()) {
+                sb.append(' ').append(e.getValue());
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * keyword with ':' -> that exact mod identifier only.
+     * keyword without  -> the identifier itself, its namespace or its path, so "freecam" catches
+     *                     "freecam", "freecam:main" and "fabric:freecam" alike - loaders have not
+     *                     settled on how they name entries yet.
+     */
+    static boolean modIdMatchesKeyword(String id, String keyword) {
+        if (id == null || keyword == null || keyword.isEmpty()) {
+            return false;
+        }
+        String mod = id.toLowerCase(Locale.ROOT);
+        String kw = keyword.toLowerCase(Locale.ROOT);
+        if (kw.contains(":")) {
+            return mod.equals(kw);
+        }
+        int colon = mod.indexOf(':');
+        if (colon < 0) {
+            return mod.equals(kw);
+        }
+        return mod.substring(0, colon).equals(kw) || mod.substring(colon + 1).equals(kw);
     }
 
     private boolean channelMatchesKeyword(String channel, String keyword) {

@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public class ModBlockerCommand implements CommandExecutor, TabCompleter {
@@ -86,6 +87,20 @@ public class ModBlockerCommand implements CommandExecutor, TabCompleter {
             }
 
             ModBlocker modBlocker = FakeModBlocker.getInstance().getModBlocker();
+            if (modBlocker != null) {
+                Map<String, Map<String, String>> reported = modBlocker.getReportedMods(target.getUniqueId());
+                if (reported == null) {
+                    MessageBridge.send(sender, getMsg("command.check-modlist-absent",
+                            "&7Mod list (26.4+): &fnot received"));
+                } else if (reported.isEmpty()) {
+                    MessageBridge.send(sender, getMsg("command.check-modlist-empty",
+                            "&7Mod list (26.4+): &fempty (vanilla client, or a loader that sends nothing)"));
+                } else {
+                    MessageBridge.send(sender, getMsg("command.check-modlist", "&7Mod list (26.4+):") + " "
+                            + ModBlocker.describeReportedMods(reported));
+                }
+            }
+
             ModBlocker.SignDetectionState state = modBlocker == null
                     ? null
                     : modBlocker.startSignDetection(target);
