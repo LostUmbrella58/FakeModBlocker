@@ -24,25 +24,30 @@ A lightweight, fully customizable mod detection plugin that finds mods like Xaer
 flowchart LR
     J([Player joins]) --> C[Client registers<br>plugin channels]
     J --> S[Virtual sign with<br>translation keys]
+    J --> M[Client sends<br>its mod list]
     C --> L{On the<br>forbiddenList?}
     S --> T{Did the client<br>translate a key?}
+    M --> K{On the mod-list<br>forbidden list?}
     L -- yes --> E{Escalation<br>enabled?}
     T -- yes --> E
+    K -- yes --> E
     E -- no --> F[Fixed action]
     E -- yes --> W[Next rung:<br>warn, kick, ban]
 ```
 
-There are two detectors, and they catch different mods:
+There are three detectors, and they catch different mods:
 
-| | Plugin channels | Sign translation (optional) |
-|---|---|---|
-| Matches | Channels the client registers, like `xaeroworldmap` or `servux:tweaks` | Translation keys the client knows, like `key.freecam.toggle` |
-| Catches | Mod loaders and mods that talk to the server | Client-only mods that never open a channel |
-| Runs on | 1.8 and newer | Paper 1.21.5 and newer, skipped elsewhere |
-| Set up in | `forbiddenList` | `extra-detections.sign-translation.mods` |
-| Actions | Kick | `NOTICE`, `KICK`, `BAN` or `IGNORE` per mod |
+| | Plugin channels | Sign translation (optional) | Mod list (optional, 26.4+) |
+|---|---|---|---|
+| Matches | Channels the client registers, like `xaeroworldmap` or `servux:tweaks` | Translation keys the client knows, like `key.freecam.toggle` | Mod ids the client reports, like `freecam` |
+| Catches | Mod loaders and mods that talk to the server | Client-only mods that never open a channel | Only mods the client chooses to report |
+| Runs on | 1.8 and newer | Paper 1.21.5 and newer, skipped elsewhere | Paper 26.4 and newer, other servers need PacketEvents with 26.4 support |
+| Set up in | `forbiddenList` | `extra-detections.sign-translation.mods` | `extra-detections.mod-list` |
+| Actions | Kick | `NOTICE`, `KICK`, `BAN` or `IGNORE` per mod | Kick |
 
 The sign check opens a sign editor with translation keys and looks whether the client translates them. It needs a server API that can open sign editors. If yours does not have it, the plugin turns this check off by itself and everything else keeps working.
+
+The mod list check reads the `minecraft:mod_list` packet that 26.4 and newer clients send while logging in. It is off by default and only a courtesy check: the vanilla client sends an empty list, the mod loader decides what goes in it, and any client can leave things out. More in the [mod list guide](https://lostumbrella58.github.io/FakeModBlocker/guide/mod-list).
 
 Mods set to `NOTICE` or `IGNORE` never climb the escalation ladder.
 
@@ -144,7 +149,7 @@ More answers are in the [full FAQ](https://lostumbrella58.github.io/FakeModBlock
 | Java | 21 or newer, on every Minecraft version |
 | Servers | Spigot, Paper, Purpur, Folia (with its own scheduler) and PandaSpigot |
 | Minecraft | 1.8 to 1.21.11 and newer |
-| Optional | PacketEvents (catches channels earlier), DiscordSRV, Floodgate or Geyser-Spigot |
+| Optional | PacketEvents (catches channels earlier, reads the mod list on servers other than Paper), DiscordSRV, Floodgate or Geyser-Spigot |
 
 <div align="center"><sub>
 
