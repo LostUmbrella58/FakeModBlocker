@@ -1,71 +1,111 @@
-# 🧩 FakeModBlocker
+<div align="center">
 
-A **lightweight**, **fully customizable**, and **cross-version friendly** mod detection plugin that monitors plugin channels to identify some mods like Xaero's World Map, Replay Mod, and known mod loaders such as **Fabric**, **Forge**, and more.
+<img width="640" src="assets/banner.png" alt="FakeModBlocker">
 
-It also supports an **optional advanced sign translation detection module** on supported server implementations.
+A lightweight, fully customizable mod detection plugin that finds mods like Xaero's World Map and Replay Mod, and mod loaders like Fabric and Forge, when a player joins.
 
----
+[![Modrinth downloads](https://img.shields.io/modrinth/dt/fakemodblocker?style=flat&color=2196f3&labelColor=0d2a4a&logo=modrinth&logoColor=white&label=downloads)](https://modrinth.com/plugin/fakemodblocker)
+[![Version](https://img.shields.io/modrinth/v/fakemodblocker?style=flat&color=2196f3&labelColor=0d2a4a&label=version)](https://modrinth.com/plugin/fakemodblocker/versions)
+[![Java 21+](https://img.shields.io/badge/Java-21+-2196f3?style=flat&labelColor=0d2a4a)](#requirements)
+[![Folia](https://img.shields.io/badge/Folia-supported-2196f3?style=flat&labelColor=0d2a4a)](#requirements)
+[![MIT](https://img.shields.io/github/license/LostUmbrella58/FakeModBlocker?style=flat&color=2196f3&labelColor=0d2a4a)](LICENSE)
 
-<img src="https://files.catbox.moe/8j2rr5.png" width="384" height="206" alt=""/>
+<a href="https://modrinth.com/plugin/fakemodblocker"><img height="54" src="assets/modrinth.png" alt="Download on Modrinth"></a>
+<a href="https://lostumbrella58.github.io/FakeModBlocker/"><img height="54" src="assets/docs.png" alt="Documentation"></a>
 
-## ✨ Features
+</div>
 
-✅ Lightweight — zero unnecessary overhead  
-✅ Fully customizable messages and behavior via `messages_xx.yml`  
-✅ Hex Color Code support for 1.16+ servers (e.g. `&#00ffcc`)  
-✅ No dependencies — drop-in and go  
-✅ Works across a wide range of server versions (1.8–1.21.11+)  
-✅ Bilingual out of the box — `messages_en.yml` and `messages_cn.yml` both ship and are generated on first start (add your own suffix any time)  
-✅ Reload support: `/modblocker reload`  
-✅ Spigot / Paper / Purpur / Folia / PandaSpigot support  
-✅ Optional advanced **sign translation key detection** on supported server APIs  
-✅ Optional **escalation system**: warn on the first offence, kick on the next, ban after that  
-✅ Optional **Discord notifications** via DiscordSRV — off by default, nothing bundled
+> [!WARNING]
+> This is a mod presence detector, not an anti-cheat. It only sees what the client exposes, and hacked clients like Vape or LiquidBounce often avoid that.
 
----
+## How detection works
 
-## 🔍 What it Detects
+```mermaid
+flowchart LR
+    J([Player joins]) --> C[Client registers<br>plugin channels]
+    J --> S[Virtual sign with<br>translation keys]
+    C --> L{On the<br>forbiddenList?}
+    S --> T{Did the client<br>translate a key?}
+    L -- yes --> E{Escalation<br>enabled?}
+    T -- yes --> E
+    E -- no --> F[Fixed action]
+    E -- yes --> W[Next rung:<br>warn, kick, ban]
+```
 
-FakeModBlocker primarily detects **clients or mods that register known plugin message channels**, such as:
+There are two detectors, and they catch different mods:
 
-- `fml:hs` → Forge
-- `fabric:registry/sync` → Fabric
-- `xaeroworldmap` → Xaero's World Map
-- Any custom channel you define
+| | Plugin channels | Sign translation (optional) |
+|---|---|---|
+| Matches | Channels the client registers, like `xaeroworldmap` or `servux:tweaks` | Translation keys the client knows, like `key.freecam.toggle` |
+| Catches | Mod loaders and mods that talk to the server | Client-only mods that never open a channel |
+| Runs on | 1.8 and newer | Paper 1.21.5 and newer, skipped elsewhere |
+| Set up in | `forbiddenList` | `extra-detections.sign-translation.mods` |
+| Actions | Kick | `NOTICE`, `KICK`, `BAN` or `IGNORE` per mod |
 
-In addition, FakeModBlocker also provides an **optional sign translation detection module** for certain mods that expose identifiable translation keys.  
-This advanced detection is configurable and can apply actions such as:
+The sign check opens a sign editor with translation keys and looks whether the client translates them. It needs a server API that can open sign editors. If yours does not have it, the plugin turns this check off by itself and everything else keeps working.
 
-- `NOTICE`
-- `KICK`
-- `BAN`
-- `IGNORE`
+Mods set to `NOTICE` or `IGNORE` never climb the escalation ladder.
 
----
+Known channels include `fml:hs` for Forge, `fabric:registry/sync` for Fabric and `xaeroworldmap` for Xaero's World Map. You can add any channel you like. `forbiddenList` takes channel names, not mod names: turn on `logger`, join once with the mod and copy the channel from the console.
 
-## 🧠 Detection Modes
+## Features
 
-### 1. Plugin Channel Detection
-This is the main detection method and works across the widest range of versions.
+- Escalation ladder that counts violations per player and mod: kick on the first and ban on the second by default, or warn first (off by default)
+- Discord messages through DiscordSRV (off by default)
+- English and Chinese messages included (`messages_en.yml` and `messages_cn.yml`, created on the first start), add your own `messages_xx.yml` any time
+- Changes apply with `/modblocker reload`, no restart needed
+- Hex colors like `&#00ffcc` on 1.16 and newer
+- Skips Bedrock players in the sign check
+- No required dependencies
 
-It checks which `Plugin Message Channels` the player is listening on when they join.  
-Many mod clients (e.g. Fabric / Forge and some utility mods) automatically register custom channels, which this plugin can detect and respond to.
+## Setup
 
-### 2. Optional Sign Translation Detection
-This is an **extra optional detection module**.
+1. Put the jar from [Modrinth](https://modrinth.com/plugin/fakemodblocker) into `plugins/`
+2. Start the server once, it creates `config.yml` and the language files
+3. Edit them, some mods are already in the list and you can change them to fit your rules
+4. Run `/modblocker reload`
 
-It works by opening a sign editor with specific translation keys and checking whether the client translates them, which may reveal the presence of certain mods.
+```yaml
+forbiddenList:
+  - "fabric"
+  - "forge"
+  - "xaeroworldmap"
 
-⚠️ This feature depends on **server API support for opening sign editors**.  
-If the current server version / implementation does not support the required public API, FakeModBlocker will **automatically disable this feature and skip it safely**.
+extra-detections:
+  sign-translation:
+    enabled: true
+    mods:
+      Freecam:
+        detect:
+          key: "key.freecam.toggle"
+        punishment:
+          action: "KICK"
+          reason: "&cPlease do not use Freecam on this server."
+```
 
----
+Every option is explained in the [configuration guide](https://lostumbrella58.github.io/FakeModBlocker/guide/configuration).
 
-## 🔔 Optional Discord Notifications
+## Commands and permissions
 
-Detections can be mirrored to a Discord channel through **[DiscordSRV](https://www.spigotmc.org/resources/discordsrv.18494/)**.
+| Command | What it does |
+|---|---|
+| `/modblocker reload` | Reload config and language files |
+| `/modblocker check <player>` | Check an online player now |
+| `/modblocker violations <player>` | Show the stored violations, also for offline players |
+| `/modblocker clear <player> [mod]` | Reset all violations or those of one mod |
+| `/modblocker discord test` | Send a test message to Discord |
 
-**Off by default, and nothing is bundled.** The jar still contains only this plugin's own classes — no shaded HTTP client, no JDA. The single class that talks to DiscordSRV is loaded reflectively, only when the feature is enabled **and** DiscordSRV is installed. Without DiscordSRV, nothing changes.
+| Permission (default: op) | Effect |
+|---|---|
+| `fakemodblocker.admin` | Use the commands |
+| `fakemodblocker.notify` | Get staff notifications |
+| `fakemodblocker.bypass` | Skip detection completely |
+| `fakemodblocker.kickbypass` | Never kicked, channels still show up in the console |
+
+<details>
+<summary>Discord notifications</summary>
+
+Detections can be posted to a Discord channel through [DiscordSRV](https://www.spigotmc.org/resources/discordsrv.18494/). It is off by default and nothing is bundled, no HTTP client and no JDA. The single class that talks to DiscordSRV is loaded by reflection, and only when the feature is enabled and DiscordSRV is installed.
 
 ```yaml
 discord:
@@ -73,66 +113,41 @@ discord:
   channel: ""     # "" = DiscordSRV main channel | game-channel name | raw channel ID
 ```
 
-Then `/modblocker reload` and `/modblocker discord test`.
+Then run `/modblocker reload` and `/modblocker discord test`.
 
-Four events can be posted, each toggled individually: `channel-detection`, `sign-detection`, `escalation`, `evade`. One detection is always one message — when the escalation ladder takes a detection over, it posts the escalation message and the per-detection one is skipped.
+You can turn each of the four events on or off: `channel-detection`, `sign-detection`, `escalation` and `evade`. One detection is always one message. When the escalation ladder takes a detection over, only the escalation message is posted.
 
-DiscordSRV's JDA owns the request queue, rate limiting and retries, so there is no queue or background thread here and a slow Discord can never delay a player join.
+DiscordSRV handles the queue, rate limits and retries, so a slow Discord never delays a player join. More in the [Discord guide](https://lostumbrella58.github.io/FakeModBlocker/guide/discord).
 
-📖 Full guide: [Discord Notifications](https://lostumbrella58.github.io/FakeModBlocker/guide/discord)
+</details>
 
----
+<details>
+<summary>FAQ</summary>
 
-## ⚠️ Important Notes
+**Can this detect hacked clients like Vape or LiquidBounce?**
+No. Those clients often avoid using detectable plugin message channels. The plugin is best used to detect mod loaders like Fabric, Forge or Lunar, and mods with known translation keys on supported servers.
 
-⚠️ **FakeModBlocker does NOT detect all mods or cheating tools.**  
-It only works when the client exposes something detectable, such as known plugin message channels or supported translation-key behavior.
+**Is this an anti-cheat?**
+No, it detects mods, not cheating. Please don't rely on it as a complete solution.
 
-⚠️ This plugin should **NOT** be treated as a full anti-cheat or universal mod detector.
+**Does the sign detection work on every version?**
+No, it needs the public sign editor API. If the server does not have it, FakeModBlocker skips that module and the rest keeps working. Not every single version has been tested.
 
-⚠️ The optional sign translation detection is an **additional enhancement**, not the main detection system.
+More answers are in the [full FAQ](https://lostumbrella58.github.io/FakeModBlocker/guide/faq).
 
-This makes FakeModBlocker ideal for detecting casual use of mod loaders or certain utility mods, but it should **not be treated as a complete anti-cheat / mod-blocking solution**.
+</details>
 
----
+## Requirements
 
-## 📂 Installation
+| | Supported |
+|---|---|
+| Java | 21 or newer, on every Minecraft version |
+| Servers | Spigot, Paper, Purpur, Folia (with its own scheduler) and PandaSpigot |
+| Minecraft | 1.8 to 1.21.11 and newer |
+| Optional | PacketEvents (catches channels earlier), DiscordSRV, Floodgate or Geyser-Spigot |
 
-1. Drop the `.jar` into `plugins/`
-2. Start the server to generate config files
-3. Edit `config.yml` and your language file
-4. Use `/modblocker reload` to apply changes instantly
-5. Some mods are pre-configured in `config.yml`, and you can freely modify them to match your server rules
+<div align="center"><sub>
 
----
+[Modrinth](https://modrinth.com/plugin/fakemodblocker) | [Docs](https://lostumbrella58.github.io/FakeModBlocker/) | [中文文档](https://lostumbrella58.github.io/FakeModBlocker/zh/) | [MIT License](LICENSE)
 
-## ⚙️ Requirements
-
-FakeModBlocker is compiled using Java 21.
-**Java 21 or newer is required to run this plugin.**
-
----
-
-## ⚙️ Compatibility
-
-- Main plugin channel detection is designed to be broadly compatible with **1.8–1.21.11+**
-- Optional sign translation detection requires a compatible server API
-- On unsupported versions / server implementations, the sign detection module will be **disabled automatically**
-- Folia is supported through compatible scheduler handling
-
----
-
-## ❓ FAQ
-
-### Q: Can this detect hacked clients like Vape or LiquidBounce?
-**A:** No. Those clients often avoid using detectable plugin message channels. This plugin is best used to detect **mod loaders** like Fabric, Forge, Lunar, etc., and some configurable translation-key based mod detections on supported servers.
-
-### Q: Is this an anti-cheat?
-**A:** No. This is a **mod presence detector**, not a cheat detection system.
-
-### Q: How does it work?
-**A:** Its main method is checking which `Plugin Message Channels` the player is listening on when they join. Many mod clients automatically register custom channels, which this plugin can detect.  
-Additionally, on supported server APIs, it can optionally use **sign translation key detection** for certain configurable mod signatures.
-
-### Q: Does the sign detection work on every version?
-**A:** No. The sign detection module depends on public sign editor API support (Sorry i don't have much time to test every single version, but it should work on every Paper server i guess). If the server does not support it, FakeModBlocker will automatically skip that module without breaking the plugin.
+</sub></div>
